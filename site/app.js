@@ -90,7 +90,9 @@ function startReplay(recording) {
     frame = 0;
   }
   function tick(timestamp) {
-    now = Math.min(duration, now + (timestamp - last) / 1000 * duration / REPLAY_SECONDS);
+    // Browsers pause animation in background tabs. The cap resumes the replay instead of skipping ahead.
+    const elapsed = Math.min(Math.max(timestamp - last, 0), 100);
+    now = Math.min(duration, now + elapsed / 1000 * duration / REPLAY_SECONDS);
     last = timestamp;
     frame = now < duration ? requestAnimationFrame(tick) : 0;
     draw();
