@@ -19,10 +19,10 @@ import java.util.concurrent.Future;
 /** Sends requests and times them from just before sending until the whole response has arrived. */
 final class LoadClient {
 
-    record Sample(int status, String instance, String body, double latencyMs) {
+    record Sample(int status, String instance, String body, long sentAtNanos, double latencyMs) {
     }
 
-    record Burst(List<Sample> samples, double wallMs) {
+    record Burst(List<Sample> samples, long releasedAtNanos, double wallMs) {
 
         double throughput() {
             return samples.size() / (wallMs / 1000);
@@ -58,7 +58,7 @@ final class LoadClient {
             for (Future<Sample> future : futures) {
                 samples.add(future.get());
             }
-            return new Burst(samples, (System.nanoTime() - start) / 1e6);
+            return new Burst(samples, start, (System.nanoTime() - start) / 1e6);
         }
     }
 
@@ -67,7 +67,7 @@ final class LoadClient {
         HttpResponse<String> response = http.send(request, BodyHandlers.ofString());
         double latencyMs = (System.nanoTime() - start) / 1e6;
         String instance = response.headers().firstValue("X-SeatLatch-Instance").orElse("unknown");
-        return new Sample(response.statusCode(), instance, response.body(), latencyMs);
+        return new Sample(response.statusCode(), instance, response.body(), start, latencyMs);
     }
 
     boolean isHealthy(String baseUrl) throws InterruptedException {

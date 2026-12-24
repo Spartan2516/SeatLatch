@@ -8,6 +8,7 @@ import io.github.spartan2516.seatrush.BenchmarkResult.Setup;
 import io.github.spartan2516.seatrush.BenchmarkResult.Strategy;
 import io.github.spartan2516.seatrush.LoadClient.Burst;
 import io.github.spartan2516.seatrush.LoadClient.Sample;
+import io.github.spartan2516.seatrush.Recording.Rush;
 import java.io.IOException;
 import java.net.http.HttpRequest;
 import java.nio.file.Path;
@@ -39,6 +40,8 @@ final class SeatRushBenchmark {
     private final List<Round> safeRounds = new ArrayList<>();
     private final List<Double> unsafeLatencies = new ArrayList<>();
     private final List<Double> safeLatencies = new ArrayList<>();
+    private final List<Rush> unsafeRushes = new ArrayList<>();
+    private final List<Rush> safeRushes = new ArrayList<>();
     private int retries;
     private int replayed;
     private long extraSeats;
@@ -80,6 +83,12 @@ final class SeatRushBenchmark {
         }
     }
 
+    /** Every request of the measured rounds. Call this after {@link #run(String)}. */
+    Recording recording(BenchmarkResult result) {
+        return new Recording(result.measuredAt(), result.environment().get("machine"), CAPACITY,
+                List.copyOf(unsafeRushes), List.copyOf(safeRushes));
+    }
+
     private void unsafeRound(int number, LabDatabase database, List<String> targets, List<Long> students)
             throws SQLException, InterruptedException, ExecutionException {
         long course = 1_000_000L + number;
@@ -90,7 +99,9 @@ final class SeatRushBenchmark {
         }
         Burst burst = client.burst(requests);
         if (number > 0) {
-            unsafeRounds.add(round(number, burst, database.count("unsafe_lab.enrollments", course)));
+            long enrolled = database.count("unsafe_lab.enrollments", course);
+            unsafeRounds.add(round(number, burst, enrolled));
+            unsafeRushes.add(Rush.of(number, burst, enrolled));
             burst.samples().forEach(sample -> unsafeLatencies.add(sample.latencyMs()));
         }
     }
@@ -109,6 +120,7 @@ final class SeatRushBenchmark {
         }
         if (number > 0) {
             safeRounds.add(round(number, burst, enrolled));
+            safeRushes.add(Rush.of(number, burst, enrolled));
             burst.samples().forEach(sample -> safeLatencies.add(sample.latencyMs()));
             retryWinners(database, targets, students, course, burst, enrolled);
         }

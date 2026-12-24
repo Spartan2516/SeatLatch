@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeatLatch: 100 students, one seat</title>
+<meta name="description" content="Watch a recorded run of 100 students racing for the last seat in a course, with and without PostgreSQL row locks.">
+<meta property="og:title" content="SeatLatch: 100 students, one seat">
+<meta property="og:description" content="Watch a recorded run of 100 students racing for the last seat in a course, with and without PostgreSQL row locks.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://spartan2516.github.io/SeatLatch/">
+<meta property="og:image" content="https://spartan2516.github.io/SeatLatch/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Cpath d='M11 7v11h10M11 18v7M21 18v7' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#replay">SeatLatch</a>
+  <nav aria-label="Sections">
+    <a href="#results">Results</a>
+    <a href="#how">How it works</a>
+    <a href="#api">API</a>
+    <a href="#run">Run it</a>
+    <a href="https://github.com/Spartan2516/SeatLatch">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section id="replay" aria-labelledby="title">
+    <h1 id="title">100 students want the last seat</h1>
+    <p class="lead">They all press “Enroll” at the same moment, and two servers share the work. Without a lock, several of them are told they got the same seat. SeatLatch gives it to one.</p>
+
+    <div class="stage">
+      <div class="controls">
+        <button id="play" type="button">Play</button>
+        <label class="scrub"><span class="sr">Time in the recording</span>
+          <input id="time" type="range" min="0" max="1000" value="0"></label>
+        <output id="clock" for="time">0.0 ms</output>
+        <label>Round <select id="round"></select></label>
+      </div>
+      <div class="lanes">
+        <section class="lane" id="unsafe" aria-labelledby="unsafe-name"></section>
+        <section class="lane" id="safe" aria-labelledby="safe-name"></section>
+      </div>
+      <ul class="legend">
+        <li><i class="s waiting"></i>Waiting for an answer</li>
+        <li><i class="s won"></i>Told “you’re enrolled”</li>
+        <li><i class="s lost"></i>Told “the course is full”</li>
+      </ul>
+    </div>
+    <p class="note" id="provenance">This is a slowed-down replay of a recorded run, not a live system.</p>
+    <noscript><p>The replay needs JavaScript. The <a href="report.html">benchmark report</a> and the <a href="https://github.com/Spartan2516/SeatLatch#results">README</a> have the results.</p></noscript>
+  </section>
+
+  <section id="results">
+    <h2>Measured results</h2>
+    <p id="results-intro">Loading the published benchmark.</p>
+    <div class="scroll"><table id="results-table"></table></div>
+    <p>The safe version is slower because requests for the same course wait for each other. It also stores an idempotency record and a seat counter that the unsafe version does not have. Everything ran on one computer, so the numbers compare the two versions and do not predict production capacity.</p>
+    <p><a class="button" href="report.html">Open the full benchmark report</a></p>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <p>Both versions run inside a transaction. The difference is what happens between checking for a seat and taking it.</p>
+    <div class="compare">
+      <div>
+        <h3><i class="key unsafe"></i>Unsafe</h3>
+<pre><code>BEGIN;
+SELECT count(*) FROM enrollments
+ WHERE course_id = 1;
+<b>-- others count the same free seat here</b>
+INSERT INTO enrollments …;
+COMMIT;</code></pre>
+        <p>Transactions cannot see each other’s uncommitted rows, so several of them count zero enrollments and all of them insert.</p>
+      </div>
+      <div>
+        <h3><i class="key safe"></i>SeatLatch</h3>
+<pre><code>BEGIN;
+SELECT * FROM courses
+ WHERE id = 1 <b>FOR UPDATE</b>;
+<b>-- others wait here for the lock</b>
+UPDATE courses SET seats_taken = seats_taken + 1 …;
+INSERT INTO enrollments …;
+COMMIT;</code></pre>
+        <p>One transaction at a time holds the course row. The next one reads the updated count and finds the course full, whichever server it came from.</p>
+      </div>
+    </div>
+    <dl class="facts">
+      <div><dt>Safe retries</dt><dd>A client that loses the response sends the same <code>Idempotency-Key</code> again. It gets the original enrollment and uses no extra seat.</dd></div>
+      <div><dt>Full rollback</dt><dd>If the insertion fails, the seat, the enrollment and the key are all undone together.</dd></div>
+      <div><dt>Last line of defense</dt><dd>Database constraints reject an oversold course or a duplicate enrollment, even if the application has a bug.</dd></div>
+    </dl>
+    <p><a href="https://github.com/Spartan2516/SeatLatch/blob/main/docs/DESIGN.md">Read the design notes</a> for the trade-offs and the alternatives that were considered.</p>
+  </section>
+
+  <section id="api">
+    <h2>API</h2>
+    <p>This site does not run the API. When you <a href="#run">run SeatLatch yourself</a>, you can send requests from its Swagger page. Error codes are listed in the <a href="https://github.com/Spartan2516/SeatLatch/blob/main/docs/API.md#errors">API reference</a>.</p>
+    <div id="endpoints"></div>
+    <p><a href="openapi.json">Download the OpenAPI description</a></p>
+  </section>
+
+  <section id="run">
+    <h2>Run it yourself</h2>
+    <p>With Docker, this starts PostgreSQL and two application instances:</p>
+<pre><code>git clone https://github.com/Spartan2516/SeatLatch.git
+cd SeatLatch
+docker compose up --build --wait</code></pre>
+    <p>Then open <code>http://localhost:8081/swagger-ui.html</code>. The second instance listens on port 8082.</p>
+    <p>Without Docker, you need only JDK 21. This runs the tests and repeats the benchmark on a temporary database. On Windows, use <code>.\mvnw.cmd</code> in place of <code>./mvnw</code>.</p>
+<pre><code>./mvnw verify
+java -jar benchmark/target/seatlatch-benchmark.jar</code></pre>
+  </section>
+</main>
+
+<footer>
+  <p>Built by <a href="https://github.com/Spartan2516">Yash Patel</a> with Java 21, Spring Boot and PostgreSQL. <a href="https://github.com/Spartan2516/SeatLatch/blob/main/LICENSE">MIT license</a>.</p>
+</footer>
+</body>
+</html>

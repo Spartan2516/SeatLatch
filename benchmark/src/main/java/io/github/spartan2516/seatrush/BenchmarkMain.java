@@ -53,10 +53,13 @@ public final class BenchmarkMain {
     }
 
     private static boolean benchmark(Path out, int rounds, int warmup, String machine) throws Exception {
-        BenchmarkResult result = new SeatRushBenchmark(warmup, rounds, out.resolve("logs")).run(machine);
+        SeatRushBenchmark benchmark = new SeatRushBenchmark(warmup, rounds, out.resolve("logs"));
+        BenchmarkResult result = benchmark.run(machine);
         Files.createDirectories(out);
         JsonMapper json = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
         Files.writeString(out.resolve("benchmark.json"), json.writeValueAsString(result) + "\n");
+        Files.writeString(out.resolve("recording.json"),
+                JsonMapper.shared().writeValueAsString(benchmark.recording(result)) + "\n");
         Files.writeString(out.resolve("report.html"), ReportWriter.render(result));
         print("Unsafe", result.unsafe());
         print("Safe", result.safe());

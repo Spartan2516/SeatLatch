@@ -3,6 +3,7 @@ package io.github.spartan2516.seatlatch.api;
 import io.github.spartan2516.seatlatch.domain.Student;
 import io.github.spartan2516.seatlatch.service.CatalogService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -34,6 +35,7 @@ public class StudentController {
 
     @PostMapping
     @Operation(summary = "Register a student")
+    @ApiResponse(responseCode = "201", description = "Created")
     public ResponseEntity<Student> create(@Valid @RequestBody CreateStudentRequest request) {
         Student student = catalog.createStudent(request.studentNumber().strip(), request.fullName().strip());
         return ResponseEntity.created(URI.create("/api/v1/students/" + student.id())).body(student);

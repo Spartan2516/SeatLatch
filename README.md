@@ -7,6 +7,8 @@ One hundred students try to register for the last seat in a course at the same m
 
 It uses PostgreSQL transactions, row locks, constraints and idempotency keys. The repository also contains a deliberately unsafe version, so you can watch the double booking happen and compare the two.
 
+**[Watch the 100-student race](https://spartan2516.github.io/SeatLatch/)**, replayed in your browser from a recorded run.
+
 **Java 21 · Spring Boot 4 · PostgreSQL 18 · Maven · Docker Compose · JUnit**
 
 ## Results
@@ -126,7 +128,7 @@ Create an empty database, set `SEATLATCH_DB_URL`, `SEATLATCH_DB_USER` and `SEATL
 
 ## What the tests prove
 
-The 44 tests run against real PostgreSQL wherever the database matters.
+The 45 tests run against real PostgreSQL wherever the database matters.
 
 | Behavior | Test |
 | --- | --- |
@@ -144,6 +146,7 @@ The 44 tests run against real PostgreSQL wherever the database matters.
 | --- | --- |
 | [`app`](app) | The API: controllers, services, SQL repositories and migrations |
 | [`benchmark`](benchmark) | Load generator, report writer and the unsafe version, which is never part of the API |
+| [`site`](site) | The [demo site](https://spartan2516.github.io/SeatLatch/), published with GitHub Pages |
 | [`docs`](docs) | [API reference](docs/API.md), [design notes](docs/DESIGN.md), [OpenAPI description](docs/openapi.json) and results |
 
 ## Scope

@@ -116,5 +116,7 @@ class EnrollmentApiIT extends ApiIntegrationTest {
 
         assertThat(document.body().path("paths").propertyNames())
                 .contains("/api/v1/courses/{courseId}/enrollments", "/api/v1/courses/{courseId}/availability");
+        assertThat(document.body().at("/paths/~1api~1v1~1courses/post/responses").propertyNames()).containsExactly("201");
+        assertThat(document.body().at("/paths/~1api~1v1~1students/post/responses").propertyNames()).containsExactly("201");
     }
 }

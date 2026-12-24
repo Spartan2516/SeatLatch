@@ -3,6 +3,7 @@ package io.github.spartan2516.seatlatch.api;
 import io.github.spartan2516.seatlatch.domain.Course;
 import io.github.spartan2516.seatlatch.service.CatalogService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -54,6 +55,7 @@ public class CourseController {
 
     @PostMapping
     @Operation(summary = "Create a course")
+    @ApiResponse(responseCode = "201", description = "Created")
     public ResponseEntity<CourseResponse> create(@Valid @RequestBody CreateCourseRequest request) {
         Course course = catalog.createCourse(request.code().strip(), request.title().strip(), request.capacity());
         return ResponseEntity.created(URI.create("/api/v1/courses/" + course.id())).body(CourseResponse.from(course));
