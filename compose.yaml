@@ -1,0 +1,56 @@
+# Two application instances sharing one PostgreSQL database.
+# The database has its own container and volume and is not reachable from the host.
+name: seatlatch
+
+x-app: &app
+  build: .
+  image: seatlatch:local
+  depends_on:
+    db:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health/readiness"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+    start_period: 10s
+
+x-app-environment: &app-environment
+  SEATLATCH_DB_URL: jdbc:postgresql://db:5432/seatlatch
+  SEATLATCH_DB_USER: seatlatch
+  # Local default only. Set SEATLATCH_DB_PASSWORD for anything that is not a throwaway environment.
+  SEATLATCH_DB_PASSWORD: ${SEATLATCH_DB_PASSWORD:-local-development-only}
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: seatlatch
+      POSTGRES_USER: seatlatch
+      POSTGRES_PASSWORD: ${SEATLATCH_DB_PASSWORD:-local-development-only}
+    volumes:
+      - seatlatch-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "seatlatch", "-d", "seatlatch"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app-one:
+    <<: *app
+    environment:
+      <<: *app-environment
+      SEATLATCH_INSTANCE_ID: one
+    ports:
+      - "127.0.0.1:8081:8080"
+
+  app-two:
+    <<: *app
+    environment:
+      <<: *app-environment
+      SEATLATCH_INSTANCE_ID: two
+    ports:
+      - "127.0.0.1:8082:8080"
+
+volumes:
+  seatlatch-data:

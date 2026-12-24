@@ -1,0 +1,8 @@
+*
+!.mvn
+!mvnw
+!pom.xml
+!app/pom.xml
+!app/src
+!benchmark/pom.xml
+app/src/test

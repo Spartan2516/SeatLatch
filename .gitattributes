@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.png binary
+docs/results/report.html linguist-generated
+docs/openapi.json linguist-generated

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeatLatch benchmark report</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10);
+  --safe: #257de0; --unsafe: #f47230; --good: #0aac23; --bad: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
+    --safe: #338ced; --unsafe: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 40px 24px 56px; }
+h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; }
+h2 { font-size: 17px; margin: 0 0 2px; }
+p { margin: 0; }
+.sub { color: var(--ink-2); max-width: 100ch; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; min-width: 0; }
+.wide { grid-column: 1 / -1; }
+.name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.key { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.figure { font-size: 46px; font-weight: 650; line-height: 1.15; margin-top: 8px; }
+.status { margin-top: 8px; display: flex; gap: 8px; align-items: baseline; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; color: var(--ink-2); font-size: 13px; margin: 8px 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink-2); }
+svg text.value { fill: var(--ink); font-weight: 600; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+thead th { color: var(--ink-2); font-weight: 500; font-size: 13px; }
+tbody th { font-weight: 400; }
+tr:last-child > * { border-bottom: 0; }
+details { margin-top: 12px; } summary { cursor: pointer; color: var(--ink-2); }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 10px; border-radius: 6px; font-size: 13px; white-space: pre-line; opacity: 0; z-index: 2; }
+@media (max-width: 720px) { .grid { grid-template-columns: 1fr; } main { padding: 24px 16px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <p class="sub" id="intro"></p>
+  </header>
+  <div class="grid">
+    <section class="card" id="unsafe-card"></section>
+    <section class="card" id="safe-card"></section>
+    <section class="card wide">
+      <h2>Enrollments stored for one seat, by round</h2>
+      <p class="sub">Counted with SQL after each burst. Anything above the dashed line is a double booking.</p>
+      <div class="legend" id="legend-a"></div>
+      <div id="rounds"></div>
+    </section>
+    <section class="card wide">
+      <h2>Request latency distribution</h2>
+      <p class="sub">Share of requests that finished within a given time. Curves further left are faster.</p>
+      <div class="legend" id="legend-b"></div>
+      <div id="latency"></div>
+      <div class="scroll"><table id="performance"></table></div>
+      <p class="sub" style="margin-top:12px">The unsafe path does less work. It takes no lock and keeps no idempotency record or seat counter, so the difference is the combined cost of all three.</p>
+    </section>
+    <section class="card">
+      <h2>Guarantees checked during this run</h2>
+      <div class="scroll"><table id="checks"></table></div>
+    </section>
+    <section class="card">
+      <h2>Test setup</h2>
+      <div class="scroll"><table id="setup"></table></div>
+    </section>
+    <section class="card wide">
+      <h2>How to read these numbers</h2>
+      <p class="sub">The load generator, both application processes and PostgreSQL share one computer, so these numbers compare two strategies on the same machine. They do not predict production capacity. The enrollment counts of the unsafe version depend on timing and will differ on every run.</p>
+      <details><summary>Every measured round</summary><div class="scroll"><table id="all-rounds"></table></div></details>
+    </section>
+  </div>
+</main>
+<div id="tip" role="status"></div>
+<script id="data" type="application/json">__BENCHMARK_RESULT__</script>
+<script>
+const r = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const fmt = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const n = r.setup.measuredRounds;
+
+$('title').textContent = `${r.setup.students} students, one seat: unsafe and safe enrollment compared`;
+$('intro').textContent = `Each round releases ${r.setup.students} HTTP requests at once, split across ${r.setup.instances} application processes that share one PostgreSQL database. ${n} measured rounds per version, after ${r.setup.warmupRounds} warm-up rounds.`;
+
+function card(id, name, color, s) {
+  const ok = s.oversoldRounds === 0;
+  $(id).innerHTML = `<div class="name"><i class="key" style="background:var(${color})"></i>${name}</div>
+    <div class="figure">${fmt(s.oversoldRounds)} of ${fmt(n)}</div><p>rounds double-booked the seat</p>
+    <p class="status"><b style="color:var(${ok ? '--good' : '--bad'})">${ok ? '✓' : '✕'}</b>
+    <span>${ok ? `Exactly ${s.maxEnrollmentsPerRound} enrollment in every round` : `Up to ${fmt(s.maxEnrollmentsPerRound)} students were given the same seat`}</span></p>`;
+}
+card('unsafe-card', 'Unsafe: check, then insert', '--unsafe', r.unsafe);
+card('safe-card', 'Safe: SeatLatch row lock', '--safe', r.safe);
+for (const id of ['legend-a', 'legend-b'])
+  $(id).innerHTML = `<span><i class="key" style="background:var(--unsafe)"></i>Unsafe</span><span><i class="key" style="background:var(--safe)"></i>Safe</span>`;
+
+const W = 1000, L = 52, R = 16;
+function ticks(max, count = 5) {
+  const raw = max / count, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = Math.max([1, 2, 5, 10].find(m => m * mag >= raw) * mag, 1);
+  const out = []; for (let t = 0; t < max + step; t += step) out.push(t); return out;
+}
+function column(x, y, w, h, color) {
+  const k = Math.min(4, w / 2, h);
+  return `<path d="M${x} ${y + h}V${y + k}Q${x} ${y} ${x + k} ${y}H${x + w - k}Q${x + w} ${y} ${x + w} ${y + k}V${y + h}Z" fill="var(${color})"/>`;
+}
+
+(function rounds() {
+  const H = 280, T = 14, B = 40, plot = H - T - B;
+  const yt = ticks(Math.max(r.unsafe.maxEnrollmentsPerRound, r.safe.maxEnrollmentsPerRound, r.setup.capacity));
+  const y = v => T + plot * (1 - v / yt.at(-1));
+  const band = (W - L - R) / n, bar = Math.min(12, (band - 6) / 2);
+  let g = yt.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(${t ? '--grid' : '--axis'})"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join('');
+  r.unsafe.rounds.forEach((u, i) => {
+    const s = r.safe.rounds[i], x = L + band * i + band / 2;
+    g += column(x - bar - 1, y(u.enrollmentsInDatabase), bar, y(0) - y(u.enrollmentsInDatabase), '--unsafe');
+    g += column(x + 1, y(s.enrollmentsInDatabase), bar, y(0) - y(s.enrollmentsInDatabase), '--safe');
+    if (i === 0 || (i + 1) % 5 === 0) g += `<text x="${x}" y="${H - B + 18}" text-anchor="middle">${u.round}</text>`;
+    g += `<rect x="${L + band * i}" y="${T}" width="${band}" height="${plot}" fill="transparent" data-tip="Round ${u.round}\nUnsafe: ${u.enrollmentsInDatabase} enrollments\nSafe: ${s.enrollmentsInDatabase} enrollment\nCapacity: ${r.setup.capacity}"/>`;
+  });
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(1)}" y2="${y(1)}" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="6 4" pointer-events="none"/>`;
+  g += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">Round (dashed line: capacity, ${r.setup.capacity} seat)</text>`;
+  $('rounds').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Enrollments stored per round. All values are in the table of measured rounds.">${g}</svg>`;
+})();
+
+(function latency() {
+  const H = 300, T = 14, B = 42, plot = H - T - B;
+  const xt = ticks(Math.max(r.unsafe.latencyMs.max, r.safe.latencyMs.max), 8);
+  const x = v => L + (W - L - R) * v / xt.at(-1), y = p => T + plot * (1 - p / 100);
+  let g = [0, 25, 50, 75, 100].map(p => `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="var(${p ? '--grid' : '--axis'})"/><text x="${L - 8}" y="${y(p) + 4}" text-anchor="end">${p}%</text>`).join('');
+  g += xt.map(t => `<text x="${x(t)}" y="${H - B + 18}" text-anchor="middle">${fmt(t)}</text>`).join('');
+  g += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">Latency in milliseconds</text>`;
+  for (const [s, c] of [[r.unsafe, '--unsafe'], [r.safe, '--safe']])
+    g += `<polyline fill="none" stroke="var(${c})" stroke-width="2" stroke-linejoin="round" points="${s.latencyMs.percentiles.map((v, i) => `${x(v).toFixed(1)},${y(i + 1).toFixed(1)}`).join(' ')}"/>`;
+  for (let p = 1; p <= 100; p++)
+    g += `<rect x="${L}" y="${y(p)}" width="${W - L - R}" height="${plot / 100}" fill="transparent" data-tip="${p}% of requests finished within\nUnsafe: ${fmt(r.unsafe.latencyMs.percentiles[p - 1], 1)} ms\nSafe: ${fmt(r.safe.latencyMs.percentiles[p - 1], 1)} ms"/>`;
+  $('latency').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative latency distribution. Key percentiles are in the table below.">${g}</svg>`;
+})();
+
+const row = cells => `<tr>${cells.map((c, i) => i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`).join('')}</tr>`;
+const head = cells => `<thead><tr>${cells.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead>`;
+const perf = (name, s) => row([name, ...['p50', 'p95', 'p99', 'max'].map(k => fmt(s.latencyMs[k], 1) + ' ms'), fmt(s.medianThroughputPerSecond) + ' req/s', fmt(s.latencyMs.samples)]);
+$('performance').innerHTML = head(['Version', 'p50', 'p95', 'p99', 'Max', 'Median throughput', 'Requests']) + `<tbody>${perf('Unsafe', r.unsafe)}${perf('Safe', r.safe)}</tbody>`;
+
+const mark = ok => `<b style="color:var(${ok ? '--good' : '--bad'})">${ok ? '✓' : '✕'}</b>`;
+const allOne = r.safe.rounds.every(q => q.accepted === 1 && q.rejected === r.setup.students - 1);
+const rolled = r.rollback.seatsTakenAfter + r.rollback.enrollmentsAfter + r.rollback.idempotencyRecordsAfter === 0;
+$('checks').innerHTML = `<tbody>${[
+  [`One accepted and ${r.setup.students - 1} rejected in every safe round`, mark(allOne)],
+  [`${r.retries.replayed} of ${r.retries.retries} retries got the original answer from the other instance`, mark(r.retries.replayed === r.retries.retries)],
+  [`${r.retries.extraSeatsConsumed} extra seats consumed by retries`, mark(r.retries.extraSeatsConsumed === 0)],
+  ['Failed insertion left no seat, enrollment or key behind', mark(rolled)],
+  [`${r.safe.unexpectedResponses + r.unsafe.unexpectedResponses} unexpected HTTP responses`, mark(r.safe.unexpectedResponses + r.unsafe.unexpectedResponses === 0)]
+].map(row).join('')}</tbody>`;
+const e = r.environment;
+$('setup').innerHTML = `<tbody>${[
+  ['Measured', r.measuredAt.replace('T', ' ').replace('Z', ' UTC')], ['Machine', e.machine], ['System', `${e.os}, ${e.logicalProcessors} logical processors`],
+  ['Java', e.java], ['PostgreSQL', `${e.postgresql}, ${e.isolation}`], ['Durability', `fsync ${e.fsync}, synchronous_commit ${e.synchronousCommit}`],
+  ['Connection pool', `${r.setup.poolSizePerInstance} per process`]
+].map(c => row(c.map(esc))).join('')}</tbody>`;
+$('all-rounds').innerHTML = head(['Round', 'Unsafe stored', 'Unsafe accepted', 'Unsafe ms', 'Safe stored', 'Safe accepted', 'Safe rejected', 'Safe ms']) + `<tbody>${r.unsafe.rounds.map((u, i) => {
+  const s = r.safe.rounds[i];
+  return row([u.round, u.enrollmentsInDatabase, u.accepted, fmt(u.wallMs, 1), s.enrollmentsInDatabase, s.accepted, s.rejected, fmt(s.wallMs, 1)]);
+}).join('')}</tbody>`;
+
+const tip = $('tip');
+document.addEventListener('pointermove', ev => {
+  const text = ev.target.dataset && ev.target.dataset.tip;
+  tip.style.opacity = text ? 1 : 0;
+  if (!text) return;
+  tip.textContent = text;
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = ev.clientY + 14 + 'px';
+});
+</script>
+</body>
+</html>

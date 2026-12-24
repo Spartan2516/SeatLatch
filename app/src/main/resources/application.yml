@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: seatlatch
+  datasource:
+    url: ${SEATLATCH_DB_URL:jdbc:postgresql://localhost:5432/seatlatch}
+    username: ${SEATLATCH_DB_USER:seatlatch}
+    password: ${SEATLATCH_DB_PASSWORD:}
+    hikari:
+      pool-name: seatlatch
+      maximum-pool-size: ${SEATLATCH_DB_POOL_SIZE:10}
+      # How long a request may wait for a pooled connection before it gets a 503.
+      connection-timeout: ${SEATLATCH_DB_POOL_TIMEOUT_MS:5000}
+      # Bounds how long a transaction may wait for a contended row lock.
+      connection-init-sql: SET lock_timeout = '${seatlatch.lock-timeout-ms}ms'
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+server:
+  port: ${SEATLATCH_PORT:8080}
+  shutdown: graceful
+
+seatlatch:
+  instance-id: ${SEATLATCH_INSTANCE_ID:local}
+  lock-timeout-ms: ${SEATLATCH_LOCK_TIMEOUT_MS:5000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  packages-to-scan: io.github.spartan2516.seatlatch

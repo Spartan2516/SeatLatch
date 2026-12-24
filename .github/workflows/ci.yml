@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Unit and PostgreSQL integration tests
+        run: ./mvnw -B -ntp verify
+      - name: Short benchmark
+        run: java -jar benchmark/target/seatlatch-benchmark.jar --rounds 5 --machine "GitHub Actions ${{ matrix.os }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: |
+            benchmark/target/results
+            */target/surefire-reports
+            */target/failsafe-reports
+          if-no-files-found: ignore
+
+  compose:
+    name: Docker Compose rush
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build the load client
+        run: ./mvnw -B -ntp package -DskipTests
+      - name: Start two instances and PostgreSQL
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Send 100 students to one seat
+        run: java -jar benchmark/target/seatlatch-benchmark.jar --targets http://localhost:8081,http://localhost:8082
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Remove containers and data
+        if: always()
+        run: docker compose down --volumes
