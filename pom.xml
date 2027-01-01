@@ -36,7 +36,7 @@
     <java.version>21</java.version>
     <springdoc.version>3.3.1</springdoc.version>
     <embedded-postgres.version>2.2.3</embedded-postgres.version>
-    <postgres-binaries.version>18.7.0</postgres-binaries.version>
+    <postgres-binaries.version>19.0.0</postgres-binaries.version>
   </properties>
 
   <dependencyManagement>
